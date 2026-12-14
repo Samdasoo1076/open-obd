@@ -52,6 +52,8 @@
         <activity android:name=".ui.StatisticsActivity" android:exported="false" />
         <activity android:name=".ui.HudActivity" android:exported="false" />
         <activity android:name=".ui.SettingsActivity" android:exported="false" />
+        <!-- 앱 안에서 개인정보처리방침 전문을 읽는 화면. 다른 앱이 띄울 이유가 없으므로 열지 않는다. -->
+        <activity android:name=".ui.PrivacyActivity" android:exported="false" />
         <activity android:name=".ui.TerminalActivity" android:exported="false" />
 
         <!-- 차에 연결한 채 내비게이션(T맵)을 볼 때도 폴링과 알림을 유지한다. -->

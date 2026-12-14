@@ -14,6 +14,7 @@ import android.widget.Switch
 import android.widget.TextView
 import com.leejimin.openobd.core.FuelMath
 import com.leejimin.openobd.core.Prefs
+import com.leejimin.openobd.core.PrivacyPolicy
 import com.leejimin.openobd.core.TransportKind
 import com.leejimin.openobd.core.TransportSpec
 import com.leejimin.openobd.core.Vehicle
@@ -78,6 +79,8 @@ class SettingsActivity : CarActivity() {
         body.addView(spacer(16f))
 
         body.addView(buildDiagnostics())
+        body.addView(spacer(12f))
+        body.addView(buildAbout())
         renderTransport()
         renderDevices()
         updateDiagnostics()
@@ -274,6 +277,39 @@ class SettingsActivity : CarActivity() {
         box.addView(spacer(6f))
         box.addView(actionButton("RAW AT 터미널 열기", filled = false) { open(TerminalActivity::class.java) })
         return box
+    }
+
+    // ------------------------------------------------------------ about
+
+    /** 앱 정보와 개인정보처리방침 진입점. 설정 화면 맨 아래에 둔다. */
+    private fun buildAbout(): LinearLayout {
+        val box = card()
+        box.addView(label("앱 정보", 13f, Palette.TEXT, bold = true))
+        box.addView(spacer(6f))
+        box.addView(aboutRow("앱 버전", appVersion()))
+        box.addView(aboutRow("패키지", PrivacyPolicy.PACKAGE))
+        box.addView(spacer(10f))
+        box.addView(actionButton("개인정보처리방침", filled = false) { open(PrivacyActivity::class.java) })
+        box.addView(spacer(6f))
+        box.addView(label("계정도 서버도 없습니다. 권한 사용 목적·기기에 남는 데이터·삭제 방법을 앱 안에서 확인할 수 있습니다.", 10f, Palette.DIM))
+        return box
+    }
+
+    private fun aboutRow(name: String, value: String): LinearLayout {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(4f), 0, dp(4f))
+        }
+        row.addView(label(name, 12f, Palette.DIM), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        row.addView(label(value, 12f, Palette.TEXT, bold = true))
+        return row
+    }
+
+    private fun appVersion(): String = try {
+        packageManager.getPackageInfo(packageName, 0).versionName ?: PrivacyPolicy.APP_VERSION
+    } catch (_: Exception) {
+        PrivacyPolicy.APP_VERSION
     }
 
     // ------------------------------------------------------------ actions

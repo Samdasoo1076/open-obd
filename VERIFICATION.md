@@ -143,3 +143,36 @@ AAB에 `META-INF/*.SF`·`*.RSA`가 없는 **미서명 번들**임을 확인했�
    분사량과 비교해 보정하지는 못했습니다.
 6. **다른 브랜드 차량에서의 `7C6` 동작** — 표준 `01 A6` 우선·2회 실패 시 자동 중단 로직은 코드와 단위 테스트로만
    확인했습니다. 실차에서 "총 주행거리"가 비어 보이는 것이 정상 동작입니다.
+
+## 8. 앱 내 개인정보처리방침 화면 추가 (2026-12-14)
+
+1.0.0 커밋 이후 추가한 변경입니다. 스토어 심사와 사용자 안내를 위해 방침을 앱 안에서 읽을 수 있게 했습니다.
+
+| 항목 | 내용 |
+| --- | --- |
+| 화면 | `ui/PrivacyActivity` — 요약 카드 → 10개 조항(권한 표 포함) → 바깥 링크 → MIT 라이선스 전문(접기/펼치기) → 앱 정보 |
+| 본문 | `core/PrivacyPolicy` — `PRIVACY.md` 한국어판을 화면용 마크업(`##`, `-`, `| 표 |`, `>`)으로 옮긴 사본과 이를 블록으로 나누는 `PrivacyMarkup` 파서(안드로이드 비의존, JVM 테스트) |
+| 진입 경로 | 홈 하단 `🔒 개인정보처리방침` 행, 연결 설정 맨 아래 `앱 정보` 카드의 `개인정보처리방침` 버튼 |
+| 매니페스트 | `.ui.PrivacyActivity` `android:exported="false"` (다른 앱이 띄울 필요 없음) |
+| 문서 | `PRIVACY.md`·`README.md`에 앱 내 열람 경로 한 줄 추가 |
+
+검증 내용:
+
+- `./gradlew testDebugUnitTest assembleDebug bundleRelease` 통과 — 단위 테스트 **133개**(기존 124 + 신규 9) 전부 통과
+- 신규 `PrivacyPolicyTest` — 절 10개 순서, 권한 표 6행·2열, 매니페스트가 요청하는 권한 10종이 모두 방침에 등장,
+  `allowBackup=false`·`Downloads/OpenOBD/`·`neverForLocation`·"위치를 읽지도, 저장하지도, 전송하지도" 문장 존재,
+  마크업(`##`·`|`)이 렌더링 문장에 남지 않음, 파서의 표 구분줄 무시·셀 분리, 라이선스 문단 펴기
+- APK 매니페스트(`aapt2 dump xmltree`)에서 `com.leejimin.openobd.ui.PrivacyActivity` `exported=false` 확인
+- **화면 렌더 검증(저장소 밖 임시 프로젝트, Robolectric 4.14.1 NATIVE 그래픽, 1080×2340 xxhdpi·ko-rKR)**
+  - `PrivacyActivity` 생성 → 레이아웃 → 래스터라이즈: 본문 높이 9,823 px, 스크롤 5장 캡처, 넘친 뷰/빈 TextView **0건**
+  - `SettingsActivity` 맨 아래 버튼 클릭 → `PrivacyActivity` 시작 인텐트 확인
+  - `MainActivity` 하단 행 클릭 → `PrivacyActivity` 시작 인텐트 확인
+  - 방침 화면의 GitHub Pages 링크 행 클릭 → `ACTION_VIEW` + `https://samdasoo1076.github.io/open-obd/privacy.html`
+  - `라이선스 전문 보기` → 전문 표시, 다시 누르면 접힘
+  - 캡처: `downloads/openobd-privacy-*.png`
+
+아직 검증하지 못한 것:
+
+- 실기기(S23) 설치 후의 실제 렌더·폰트(이모지 🔒, 산세리프 한글)와 스크롤 성능은 확인하지 못했습니다.
+- 링크가 기기의 기본 브라우저로 실제 열리는 동작은 인텐트까지만 확인했습니다.
+- 접근성(스크린리더 순서)·다크/라이트 테마 전환은 다루지 않았습니다(앱 전체가 다크 고정).

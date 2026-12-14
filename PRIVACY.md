@@ -5,6 +5,8 @@
 
 ## 한국어
 
+> 이 방침은 앱 안에서도 볼 수 있습니다 — 홈 화면 아래 **개인정보처리방침**, 또는 연결 설정 맨 아래 버튼.
+
 ### 1. 요약
 
 OpenOBD는 ELM327 계열 OBD-II 어댑터로 차량 진단 데이터를 읽는 안드로이드 앱입니다.
@@ -66,6 +68,9 @@ GitHub 저장소의 Issues(<https://github.com/Samdasoo1076/open-obd/issues>)로
 ---
 
 ## English
+
+> The same policy is available inside the app — the **Privacy policy** row at the bottom of the home
+> screen, or the button at the bottom of Connection settings.
 
 ### 1. Summary
 

@@ -1,6 +1,7 @@
 package com.leejimin.openobd.ui
 
 import android.content.pm.PackageManager
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -37,6 +38,8 @@ class MainActivity : CarActivity() {
         body.addView(spacer(14f))
         body.addView(buildGrid())
         body.addView(spacer(14f))
+        body.addView(buildPrivacyRow(), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        body.addView(spacer(10f))
         footer = label("버전 1.0.0 · ELM327 v1.5/v2.1 호환 · 연결하면 백그라운드 연결 유지 알림이 뜨고, 실차 연결 전에는 데모 모드로 모든 화면을 확인할 수 있습니다", 11f, Palette.DIM)
         footer.gravity = Gravity.CENTER
         body.addView(footer)
@@ -138,6 +141,28 @@ class MainActivity : CarActivity() {
             index += 2
         }
         return grid
+    }
+
+    /** 홈 하단에서도 개인정보처리방침으로 바로 들어갈 수 있게 한다(스토어 심사·사용자 안내 공통). */
+    private fun buildPrivacyRow(): LinearLayout {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = GradientDrawable().apply {
+                cornerRadius = dp(16f).toFloat()
+                setColor(Palette.SURFACE)
+                setStroke(dp(1f), Palette.STROKE)
+            }
+            setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
+            isClickable = true
+            setOnClickListener { open(PrivacyActivity::class.java) }
+        }
+        val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        texts.addView(label("🔒 개인정보처리방침", 13f, Palette.TEXT, bold = true))
+        texts.addView(label("계정도 서버도 없습니다 · 오픈소스 (MIT)", 10f, Palette.DIM))
+        row.addView(texts, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        row.addView(label("›", 20f, Palette.ACCENT))
+        return row
     }
 
     private data class Tile(val icon: String, val title: String, val subtitle: String, val onClick: () -> Unit)
