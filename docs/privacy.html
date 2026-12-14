@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenOBD 개인정보처리방침 · Privacy Policy</title>
+<meta name="description" content="OpenOBD는 계정도 서버도 없습니다. 주행·진단 데이터는 기기 안에만 남습니다.">
+<style>
+  :root {
+    color-scheme: light dark;
+    --page: #ffffff;
+    --ink: #16181d;
+    --dim: #5b6270;
+    --line: #e3e6ec;
+    --card: #f6f7f9;
+    --accent: #1f7a5a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --page: #101317;
+      --ink: #e8ebf0;
+      --dim: #a2aab8;
+      --line: #262c35;
+      --card: #171c22;
+      --accent: #4cc79a;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    padding: 32px 20px 72px;
+    background: var(--page);
+    color: var(--ink);
+    font: 16px/1.7 -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans KR", "Malgun Gothic", Roboto, sans-serif;
+  }
+  main { max-width: 760px; margin: 0 auto; }
+  header { margin-bottom: 28px; }
+  .badge {
+    display: inline-block;
+    padding: 4px 10px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    font-size: 13px;
+    color: var(--dim);
+  }
+  h1 { font-size: 28px; line-height: 1.3; margin: 14px 0 6px; letter-spacing: -0.01em; }
+  .meta { color: var(--dim); font-size: 14px; margin: 0 0 18px; }
+  .summary {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 16px 18px;
+    margin: 18px 0 8px;
+  }
+  .summary strong { color: var(--accent); }
+  h2 {
+    font-size: 20px;
+    margin: 40px 0 10px;
+    padding-top: 18px;
+    border-top: 1px solid var(--line);
+  }
+  h3 { font-size: 16px; margin: 24px 0 8px; }
+  p, li { margin: 8px 0; }
+  ul { padding-left: 20px; }
+  table { width: 100%; border-collapse: collapse; margin: 12px 0 8px; font-size: 15px; }
+  th, td { text-align: left; vertical-align: top; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+  th { color: var(--dim); font-weight: 600; white-space: nowrap; }
+  code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.9em;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    padding: 1px 5px;
+  }
+  a { color: var(--accent); }
+  .lang { display: flex; gap: 8px; margin: 18px 0 0; }
+  .lang a {
+    font-size: 14px;
+    text-decoration: none;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 4px 12px;
+    color: var(--ink);
+  }
+  footer { margin-top: 48px; color: var(--dim); font-size: 13px; }
+  .note { color: var(--dim); font-size: 14px; }
+  @media (max-width: 520px) {
+    table, thead, tbody, th, td, tr { display: block; }
+    thead { display: none; }
+    tr { border-bottom: 1px solid var(--line); padding: 8px 0; }
+    td { border: 0; padding: 4px 0; }
+    td:first-child { font-weight: 600; }
+    h1 { font-size: 24px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <span class="badge">OpenOBD · com.leejimin.openobd</span>
+    <h1>개인정보처리방침<br><span lang="en">Privacy Policy</span></h1>
+    <p class="meta">최종 수정 2026-12-14 · 앱 버전 1.0.0 · Last updated 2026-12-14 · Applies to 1.0.0</p>
+    <nav class="lang">
+      <a href="#ko">한국어</a>
+      <a href="#en" lang="en">English</a>
+    </nav>
+  </header>
+
+  <section id="ko" lang="ko">
+    <div class="summary">
+      <strong>계정도, 로그인도, 서버도 없습니다.</strong> 앱이 읽은 주행·진단 데이터는 기기 안에만 남고
+      개발자나 제3자에게 전송되지 않습니다. 광고·분석·추적 도구를 넣지 않았습니다.
+    </div>
+
+    <h2>1. 앱이 사용하는 권한과 이유</h2>
+    <table>
+      <thead><tr><th>권한</th><th>사용 목적</th></tr></thead>
+      <tbody>
+        <tr><td><code>BLUETOOTH_SCAN</code><br><code>BLUETOOTH_CONNECT</code><br><span class="note">Android 12+</span></td>
+          <td>블루투스 ELM327 어댑터 찾기·연결. <code>neverForLocation</code> 플래그로 위치 추정에 쓰지 않음을 선언합니다.</td></tr>
+        <tr><td><code>BLUETOOTH</code><br><code>BLUETOOTH_ADMIN</code><br><span class="note">Android 11 이하</span></td>
+          <td>위와 같은 목적의 구형 권한입니다.</td></tr>
+        <tr><td><code>ACCESS_FINE_LOCATION</code><br><span class="note">Android 11 이하 전용</span></td>
+          <td>안드로이드 11 이하에서는 블루투스 기기 검색이 위치 권한을 요구합니다. <strong>앱은 위치를 읽지도, 저장하지도, 전송하지도 않습니다.</strong> Android 12 이상에서는 요청하지 않습니다.</td></tr>
+        <tr><td><code>POST_NOTIFICATIONS</code><br><span class="note">Android 13+</span></td>
+          <td>백그라운드 연결 유지 중 상단 알림에 RPM·전압 표시. 거부해도 진단 기능은 그대로 동작합니다.</td></tr>
+        <tr><td><code>FOREGROUND_SERVICE</code><br><code>FOREGROUND_SERVICE_CONNECTED_DEVICE</code></td>
+          <td>내비게이션 등 다른 앱을 쓰는 동안에도 어댑터 연결이 끊기지 않게 유지합니다.</td></tr>
+        <tr><td><code>INTERNET</code><br><code>ACCESS_NETWORK_STATE</code></td>
+          <td><strong>Wi-Fi ELM327 어댑터</strong> 접속용입니다. 사용자가 입력한 로컬 주소(기본 <code>192.168.0.10:35000</code>)로만 TCP 연결하며 인터넷의 어떤 서버와도 통신하지 않습니다.</td></tr>
+      </tbody>
+    </table>
+
+    <h2>2. 기기에 남는 데이터</h2>
+    <ul>
+      <li><strong>설정값</strong> — 어댑터 이름·주소, 차량 이름, 배기량, 명령 간격 등. 앱 내부 저장소(SharedPreferences)에만 저장됩니다.</li>
+      <li><strong>주행 통계·주행 중 차량 상태</strong> — 연결 중 메모리에만 쌓이고 앱을 닫으면 사라집니다.</li>
+      <li><strong>CSV 기록</strong> — 사용자가 녹화를 켰을 때만 기기 <code>Downloads/OpenOBD/</code>에 저장됩니다. 사용자가 직접 다루는 파일이며 앱이 업로드하지 않습니다.</li>
+    </ul>
+    <p>앱은 이 데이터를 외부로 보내는 코드를 갖고 있지 않습니다. 업로드·동기화·클라우드 백업 기능이 없고, 안드로이드 자동 백업도 꺼져 있습니다(<code>allowBackup="false"</code>).</p>
+
+    <h2>3. 수집하지 않는 것</h2>
+    <ul>
+      <li>이름·이메일·전화번호·계정 정보</li>
+      <li>위치 정보</li>
+      <li>VIN으로 개인을 식별하는 정보 — VIN은 진단 값으로 화면에 보일 수 있지만 기기 밖으로 나가지 않습니다.</li>
+      <li>광고 식별자, 사용 분석, 오류 수집</li>
+    </ul>
+
+    <h2>4. 제3자 제공</h2>
+    <p>제공하지 않습니다. 광고·분석·추적 SDK가 없고, 네트워크 권한은 Wi-Fi 어댑터 접속에만 쓰입니다.</p>
+
+    <h2>5. 보관 및 삭제</h2>
+    <ul>
+      <li>설정값은 앱 데이터 삭제 또는 앱 제거로 지워집니다.</li>
+      <li>내보낸 CSV 파일은 <code>Downloads/OpenOBD/</code>에서 직접 삭제할 수 있습니다.</li>
+      <li>개발자는 사용자의 데이터를 보관하지 않으므로 삭제를 요청할 대상이 없습니다.</li>
+    </ul>
+
+    <h2>6. 안전 안내</h2>
+    <p>OBD-II 진단 값은 참고용입니다. 주행 중에는 화면을 조작하지 말고 안전한 곳에 정차한 뒤 사용하세요. 이 앱은 차량 제조사나 <code>Car Scanner</code> 등 다른 앱과 제휴하거나 대리하지 않습니다.</p>
+
+    <h2>7. 방침 변경</h2>
+    <p>방침이 바뀌면 이 문서를 갱신하고 저장소에 커밋합니다. 중요한 변경은 릴리스 노트에도 적겠습니다.</p>
+
+    <h2>8. 문의</h2>
+    <p>GitHub 저장소의 <a href="https://github.com/Samdasoo1076/open-obd/issues">Issues</a>로 문의해 주세요.</p>
+  </section>
+
+  <section id="en" lang="en">
+    <h2 style="margin-top:56px">Privacy Policy (English)</h2>
+    <div class="summary">
+      <strong>No account, no sign-in, no server.</strong> Trip and diagnostic data stays on your device.
+      Nothing is sent to the developer or to any third party, and the app contains no ads, analytics, or trackers.
+    </div>
+
+    <h3>1. Permissions and why they are needed</h3>
+    <table>
+      <thead><tr><th>Permission</th><th>Purpose</th></tr></thead>
+      <tbody>
+        <tr><td><code>BLUETOOTH_SCAN</code><br><code>BLUETOOTH_CONNECT</code><br><span class="note">Android 12+</span></td>
+          <td>Find and connect to a Bluetooth ELM327 adapter. Declared with <code>neverForLocation</code>; it is not used to derive location.</td></tr>
+        <tr><td><code>BLUETOOTH</code><br><code>BLUETOOTH_ADMIN</code><br><span class="note">Android 11 and below</span></td>
+          <td>The same purpose on older Android versions.</td></tr>
+        <tr><td><code>ACCESS_FINE_LOCATION</code><br><span class="note">Android 11 and below only</span></td>
+          <td>Android 11 and below require a location permission to discover Bluetooth devices. <strong>The app never reads, stores, or transmits your location.</strong> It is not requested on Android 12+.</td></tr>
+        <tr><td><code>POST_NOTIFICATIONS</code><br><span class="note">Android 13+</span></td>
+          <td>Shows RPM and voltage in the ongoing notification while the connection is kept alive. Diagnostics still work if denied.</td></tr>
+        <tr><td><code>FOREGROUND_SERVICE</code><br><code>FOREGROUND_SERVICE_CONNECTED_DEVICE</code></td>
+          <td>Keeps the adapter connection alive while you use navigation or other apps.</td></tr>
+        <tr><td><code>INTERNET</code><br><code>ACCESS_NETWORK_STATE</code></td>
+          <td>Only for <strong>Wi-Fi ELM327 adapters</strong>: the app opens a TCP connection to the local address you enter (default <code>192.168.0.10:35000</code>) and does not talk to any server on the internet.</td></tr>
+      </tbody>
+    </table>
+
+    <h3>2. Data kept on the device</h3>
+    <ul>
+      <li><strong>Settings</strong> — adapter name/address, vehicle name, engine displacement, command gap, screen options. Stored only in the app's private SharedPreferences.</li>
+      <li><strong>Trip statistics and trip-time vehicle condition</strong> — held in memory while connected and gone when the app closes.</li>
+      <li><strong>CSV logs</strong> — only when you turn on recording; written to <code>Downloads/OpenOBD/</code> on your device. You own those files; the app never uploads them.</li>
+    </ul>
+    <p>The app contains no code that sends this data anywhere. There is no upload, sync, or cloud backup feature, and Android auto-backup is disabled (<code>allowBackup="false"</code>).</p>
+
+    <h3>3. What is not collected</h3>
+    <ul>
+      <li>Name, email, phone number, account data</li>
+      <li>Location</li>
+      <li>Any identifier derived from the VIN — the VIN may be shown as a diagnostic value, but it never leaves the device</li>
+      <li>Advertising ID, usage analytics, crash reporting</li>
+    </ul>
+
+    <h3>4. Sharing with third parties</h3>
+    <p>None. No ad, analytics, or tracking SDK is bundled, and the network permission is used only to reach a Wi-Fi adapter.</p>
+
+    <h3>5. Retention and deletion</h3>
+    <ul>
+      <li>Settings are removed when you clear the app's data or uninstall it.</li>
+      <li>Exported CSV files can be deleted from <code>Downloads/OpenOBD/</code>.</li>
+      <li>The developer holds no copy of your data, so there is nothing to request deletion of.</li>
+    </ul>
+
+    <h3>6. Safety</h3>
+    <p>OBD-II readings are for reference. Do not operate the screen while driving; stop in a safe place first. This app is not affiliated with any vehicle manufacturer or with other apps such as <code>Car Scanner</code>.</p>
+
+    <h3>7. Changes</h3>
+    <p>If this policy changes, this page and <code>PRIVACY.md</code> in the repository are updated, and significant changes are noted in the release notes.</p>
+
+    <h3>8. Contact</h3>
+    <p>Open an issue at <a href="https://github.com/Samdasoo1076/open-obd/issues">github.com/Samdasoo1076/open-obd/issues</a>.</p>
+  </section>
+
+  <footer>
+    OpenOBD 1.0.0 · MIT License · <a href="https://github.com/Samdasoo1076/open-obd">GitHub</a>
+  </footer>
+</main>
+</body>
+</html>

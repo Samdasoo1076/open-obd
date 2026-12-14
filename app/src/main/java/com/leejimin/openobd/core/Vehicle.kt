@@ -1,0 +1,555 @@
+package com.leejimin.openobd.core
+
+import android.content.ContentValues
+import android.content.Context
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.provider.MediaStore
+import java.io.BufferedWriter
+import java.io.File
+import java.io.FileWriter
+import java.util.concurrent.CopyOnWriteArrayList
+
+private val CSV_PIDS = listOf(0x0C, 0x0D, 0x04, 0x05, 0x0B, 0x0F, 0x10, 0x11, 0x0E, 0x06, 0x07, 0x2F)
+
+/** 총 주행거리를 다시 묻는 간격. 계기판 조회는 AT 3개를 쓰므로 자주 보내지 않는다. */
+private const val ODOMETER_REFRESH_MS = 60_000L
+
+/** 계기판이 계속 답하지 않을 때의 최대 간격(5분). */
+private const val ODOMETER_MAX_INTERVAL_MS = 300_000L
+
+/** 화면이 보일 때 매 사이클 읽는 빠른 센서: RPM과 속도. */
+private val FAST_PIDS = listOf(0x0C, 0x0D)
+
+/**
+ * The live vehicle: one adapter session, one polling thread, one set of listeners.
+ *
+ * Views subscribe while they are visible. The poll loop reads RPM and speed every cycle, rotates
+ * four slower sensors, and recomputes fuel economy and trip statistics from whatever the ECU
+ * actually supports (MAF or Speed-Density).
+ */
+object Vehicle {
+
+    object Key {
+        const val INSTANT_KM_L = 0x7E01
+        const val LITERS_PER_100 = 0x7E02
+        const val POWER_HP = 0x7E03
+        const val VOLTAGE = 0x7E04
+        const val FUEL_RATE = 0x7E05
+    }
+
+    enum class Phase { IDLE, CONNECTING, READY, ERROR }
+
+    data class Status(
+        val phase: Phase = Phase.IDLE,
+        val message: String = "연결되지 않음",
+        val adapter: String = "",
+        val protocol: String = "",
+        val voltage: Double? = null,
+        val supportedCount: Int = 0,
+        val demo: Boolean = false,
+        val transportLabel: String = ""
+    )
+
+    data class Sample(
+        val timeMs: Long,
+        val values: Map<Int, Double>,
+        val fuelRateLph: Double?,
+        val fuelSource: FuelMath.Source,
+        val kilometersPerLiter: Double?,
+        val litersPer100Km: Double?,
+        val horsepower: Double?,
+        val voltage: Double?,
+        val monitor: MonitorStatus.Report?
+    ) {
+        fun value(key: Int): Double? = when (key) {
+            Key.INSTANT_KM_L -> kilometersPerLiter
+            Key.LITERS_PER_100 -> litersPer100Km
+            Key.POWER_HP -> horsepower
+            Key.VOLTAGE -> voltage
+            Key.FUEL_RATE -> fuelRateLph
+            else -> values[key]
+        }
+    }
+
+    data class RecordingInfo(
+        val file: File,
+        val rows: Int,
+        val seconds: Long,
+        val displayPath: String,
+        val uri: Uri?
+    )
+
+    interface Listener {
+        fun onStatus(status: Status) {}
+        fun onSample(sample: Sample) {}
+    }
+
+    @Volatile var status: Status = Status()
+        private set
+
+    @Volatile var session: Elm327Session? = null
+        private set
+
+    /**
+     * 총 주행거리(km). 표준 `01 A6`가 되면 그 값을, 안 되면 계기판(`7C6` · `22 B0 02`) 값을 쓴다.
+     * 모든 화면은 이 값을 PID `0xA6` 자리(주행 거리계)에 실어 보여 준다.
+     */
+    @Volatile var odometerKm: Int? = null
+        private set
+
+    /** 총 주행거리를 어디서 읽었는지. "표준 A6" 또는 "계기판 7C6". */
+    @Volatile var odometerSource: String = ""
+        private set
+
+    val trip = TripComputer()
+
+    /** 주행 중 배터리·냉각수·경고등. 연결을 시작할 때 비운다. */
+    val health = TripHealth()
+
+    @Volatile private var appContext: Context? = null
+
+    private val listeners = CopyOnWriteArrayList<Listener>()
+    private val main = Handler(Looper.getMainLooper())
+    private val latest = LinkedHashMap<Int, Double>()
+    private val history = HashMap<Int, ArrayDeque<Float>>()
+    private val historyLimit = 240
+
+    @Volatile private var running = false
+    @Volatile private var generation = 0
+    private var worker: Thread? = null
+    private var displacementCc = 998
+    private var pollIntervalMs = 220L
+    private var lastSampleAt = 0L
+
+    @Volatile private var recorder: CsvRecorder? = null
+    @Volatile private var recordingStartedAt = 0L
+    private val recordingLock = Any()
+
+    /**
+     * 연결 유지 서비스가 떠 있는지. 화면이 없어도 이 값이 true면 폴링을 멈추지 않고
+     * 핵심 PID를 계속 읽는다. 켜고 끄는 쪽은 [VehicleKeepAliveService]다.
+     */
+    @Volatile var keepAlive: Boolean = false
+        private set
+
+    fun setKeepAlive(active: Boolean) {
+        keepAlive = active
+    }
+
+    fun addListener(listener: Listener) {
+        listeners.addIfAbsent(listener)
+        listener.onStatus(status)
+    }
+
+    fun removeListener(listener: Listener) {
+        listeners.remove(listener)
+    }
+
+    fun isReady(): Boolean = status.phase == Phase.READY
+
+    fun config(displacement: Int) {
+        displacementCc = displacement.coerceIn(300, 8000)
+    }
+
+    fun connect(context: Context, spec: TransportSpec) {
+        val appContext = context.applicationContext
+        this.appContext = appContext
+        stopInternal("연결을 다시 시작합니다")
+        val myGeneration = ++generation
+        status = Status(Phase.CONNECTING, "어댑터에 연결하는 중…", demo = spec.kind == TransportKind.DEMO,
+            transportLabel = spec.describe())
+        dispatchStatus()
+        // 앱을 백그라운드로 보내도(T맵 등) 연결이 끊기지 않도록 포그라운드 서비스를 띄운다.
+        if (Prefs(appContext).keepAlive) VehicleKeepAliveService.start(appContext)
+        worker = Thread({
+            try {
+                val transport = createTransport(appContext, spec)
+                val newSession = Elm327Session(transport, ElmConfig(skipAtz = spec.skipAtz, minGapMs = spec.gapMs.toLong()))
+                session = newSession
+                newSession.connect()
+                if (generation != myGeneration) {
+                    newSession.disconnect(); return@Thread
+                }
+                status = status.copy(
+                    message = "ELM327 초기화 중…",
+                    adapter = newSession.transportName,
+                    demo = spec.kind == TransportKind.DEMO
+                )
+                dispatchStatus()
+                val atzOk = newSession.initialize()
+                if (generation != myGeneration) {
+                    newSession.disconnect(); return@Thread
+                }
+                if (!atzOk && newSession.supportedPids.isEmpty()) {
+                    fail("어댑터가 응답하지 않습니다. 시동을 켜고 다시 시도해 주세요.")
+                    return@Thread
+                }
+                if (newSession.supportedPids.isEmpty()) {
+                    fail("차량에서 OBD-II 응답을 받지 못했습니다. 시동(IGN ON) 상태를 확인해 주세요.")
+                    return@Thread
+                }
+                val monitor = try { newSession.readMonitorStatus() } catch (_: Exception) { null }
+                status = Status(
+                    Phase.READY,
+                    "연결됨",
+                    adapter = if (spec.kind == TransportKind.DEMO) "ELM327 v1.5 (데모)" else newSession.adapterId,
+                    protocol = newSession.protocolName,
+                    voltage = newSession.voltage,
+                    supportedCount = newSession.supportedPids.size,
+                    demo = spec.kind == TransportKind.DEMO,
+                    transportLabel = spec.describe()
+                )
+                dispatchStatus()
+                trip.reset()
+                health.reset()
+                odometerKm = null
+                odometerSource = ""
+                lastSampleAt = SystemClock.elapsedRealtime()
+                running = true
+                pollLoop(newSession, myGeneration, monitor)
+            } catch (e: Exception) {
+                if (generation == myGeneration) fail(describeFailure(e))
+            }
+        }, "openobd-poll").also { it.isDaemon = true; it.start() }
+    }
+
+    private fun describeFailure(e: Exception): String {
+        val text = e.message ?: e.javaClass.simpleName
+        return when {
+            text.contains("BLUETOOTH", true) || text.contains("permission", true) ->
+                "블루투스 권한이 없습니다. 앱 설정에서 '주변 기기' 권한을 허용해 주세요."
+            text.contains("socket", true) || text.contains("Broken pipe", true) ->
+                "어댑터와의 연결이 끊어졌습니다. 시동을 켜고 ELM327을 다시 꽂아 주세요."
+            else -> "연결 실패: $text"
+        }
+    }
+
+    private fun fail(message: String) {
+        running = false
+        status = status.copy(phase = Phase.ERROR, message = message)
+        dispatchStatus()
+        appContext?.let { VehicleKeepAliveService.stop(it) }
+        try { session?.disconnect() } catch (_: Exception) {}
+    }
+
+    fun disconnect() {
+        stopInternal("연결 해제")
+    }
+
+    private fun stopInternal(message: String) {
+        running = false
+        generation++
+        worker?.interrupt()
+        worker = null
+        appContext?.let { VehicleKeepAliveService.stop(it) }
+        stopRecordingInternal()
+        try { session?.disconnect() } catch (_: Exception) {}
+        session = null
+        latest.clear()
+        synchronized(history) { history.clear() }
+        status = Status(Phase.IDLE, message)
+        dispatchStatus()
+    }
+
+    private fun pollLoop(elm: Elm327Session, myGeneration: Int, initialMonitor: MonitorStatus.Report?) {
+        val supported = elm.supportedPids
+        val rotate = listOf(0x04, 0x05, 0x11, 0x0B, 0x0F, 0x10, 0x0E, 0x06, 0x07, 0x2F, 0x5E, 0x14, 0x1F, 0x46, 0x5C, 0x3C)
+            .filter { it in supported }
+        var rotateIndex = 0
+        var cycle = 0
+        var monitor = initialMonitor
+        var lastOdometerAt = 0L
+        var odoInterval = ODOMETER_REFRESH_MS
+        var lastVoltageAt = 0L
+        var lastAnswerAt = SystemClock.elapsedRealtime()
+        lastSampleAt = SystemClock.elapsedRealtime()
+
+        while (running && generation == myGeneration) {
+            // 화면도 녹화도 없을 때: 연결 유지 서비스가 떠 있으면 핵심 PID만 계속 읽고,
+            // 아니면 어댑터를 재워 배터리를 아낀다(예전 동작).
+            val mode = KeepAlive.mode(listeners.isNotEmpty(), recorder != null, keepAlive)
+            if (mode == KeepAlive.Mode.IDLE) {
+                try { Thread.sleep(KeepAlive.IDLE_SLEEP_MS) } catch (_: InterruptedException) { return }
+                lastSampleAt = SystemClock.elapsedRealtime()
+                continue
+            }
+            // 백그라운드 연결 유지: RPM·속도·냉각수(+연비 입력)만 읽어 알림과 주행 기록을 이어 간다.
+            val ticking = mode == KeepAlive.Mode.KEEP_ALIVE
+            val cycleStart = SystemClock.elapsedRealtime()
+            try {
+                val readings = LinkedHashMap<Int, Double>()
+                for (pid in if (ticking) KeepAlive.backgroundPids(supported) else FAST_PIDS) {
+                    if (pid !in supported) continue
+                    elm.readPid(pid)?.let { readings[pid] = it }
+                }
+                if (!ticking) {
+                    var added = 0
+                    var guard = 0
+                    while (added < 4 && guard < rotate.size && rotate.isNotEmpty()) {
+                        val pid = rotate[rotateIndex % rotate.size]
+                        rotateIndex++
+                        guard++
+                        val value = elm.readPid(pid) ?: continue
+                        readings[pid] = value
+                        added++
+                    }
+                }
+                if (readings.isNotEmpty()) lastAnswerAt = SystemClock.elapsedRealtime()
+                // 시동을 끄고 내린 뒤 어댑터가 침묵하면 알림만 남지 않게 주행을 저장하고 정리한다.
+                if (ticking && KeepAlive.isStale(lastAnswerAt, SystemClock.elapsedRealtime())) {
+                    fail("어댑터가 응답하지 않아 주행을 저장하고 연결을 정리했습니다.")
+                    return
+                }
+                // 총 주행거리는 1분에 한 번만 묻고(실패하면 간격을 늘림), 값은 latest에 남아 계속 보인다.
+                val odoClock = SystemClock.elapsedRealtime()
+                if (odoClock - lastOdometerAt >= odoInterval) {
+                    lastOdometerAt = odoClock
+                    val attempt = refreshOdometer(elm, supported)
+                    odoInterval = if (attempt.fresh) ODOMETER_REFRESH_MS
+                    else (odoInterval * 2).coerceAtMost(ODOMETER_MAX_INTERVAL_MS)
+                    attempt.value?.let { readings[0xA6] = it }
+                }
+                val voltageClock = SystemClock.elapsedRealtime()
+                val voltageDue = if (ticking) voltageClock - lastVoltageAt >= KeepAlive.BACKGROUND_VOLTAGE_MS
+                else cycle % 25 == 0
+                if (voltageDue) {
+                    lastVoltageAt = voltageClock
+                    elm.readVoltage()?.let {
+                        status = status.copy(voltage = it)
+                        dispatchStatus()
+                    }
+                }
+                if (!ticking && cycle > 0 && cycle % 150 == 0) {
+                    monitor = try { elm.readMonitorStatus() } catch (_: Exception) { monitor }
+                }
+                val now = SystemClock.elapsedRealtime()
+                val sample = buildSample(readings, now, monitor)
+                val dt = ((now - lastSampleAt) / 1000.0).coerceIn(0.0, 5.0)
+                lastSampleAt = now
+                trip.onSample(sample.values[0x0D], sample.values[0x0C], sample.fuelRateLph, dt)
+                health.onSample(sample.voltage, sample.values[0x05], sample.monitor)
+                synchronized(recordingLock) { recorder?.append(sample) }
+                dispatchSample(sample)
+            } catch (e: InterruptedException) {
+                return
+            } catch (e: Exception) {
+                if (generation == myGeneration) {
+                    fail("통신 오류로 연결이 끊어졌습니다: ${e.message}")
+                }
+                return
+            }
+            cycle++
+            val elapsed = SystemClock.elapsedRealtime() - cycleStart
+            val wait = KeepAlive.intervalMs(mode, pollIntervalMs) - elapsed
+            if (wait > 0) {
+                try { Thread.sleep(wait) } catch (_: InterruptedException) { return }
+            }
+        }
+    }
+
+    /** 한 번의 총 주행거리 조회 결과. fresh 가 false 면 새로 읽지 못해 마지막 값을 돌려준 것이다. */
+    private data class OdometerAttempt(val value: Double?, val fresh: Boolean)
+
+    /**
+     * 총 주행거리 갱신. 표준 `01 A6`가 응답하면 그대로 쓰고, 없으면 현대/기아 계기판(`7C6`)에
+     * `22 B0 02`를 묻는다. 둘 다 안 되면 마지막으로 확인한 값을 그대로 둔다.
+     * 실패해도 예외를 던지지 않으므로 센서 폴링은 계속 돈다.
+     */
+    private fun refreshOdometer(elm: Elm327Session, supported: Set<Int>): OdometerAttempt {
+        if (0xA6 in supported) {
+            val standard = try { elm.readPid(0xA6) } catch (_: Exception) { null }
+            if (standard != null && standard >= 0.0) {
+                publishOdometer(standard.toInt(), "표준 A6")
+                return OdometerAttempt(standard, fresh = true)
+            }
+        }
+        val cluster = try { ClusterOdometer.read(elm) } catch (_: Exception) { null }
+        if (cluster != null) {
+            publishOdometer(cluster.km, "계기판 7C6")
+            return OdometerAttempt(cluster.km.toDouble(), fresh = true)
+        }
+        return OdometerAttempt(odometerKm?.toDouble(), fresh = false)
+    }
+
+    private fun publishOdometer(km: Int, source: String) {
+        odometerKm = km
+        odometerSource = source
+        // 데모 주행거리는 기억해 두지 않는다.
+        if (status.demo) return
+        val context = appContext ?: return
+        try {
+            val prefs = Prefs(context)
+            if (km > prefs.odometerBase) prefs.odometerBase = km
+        } catch (_: Exception) {
+        }
+    }
+
+    /** RAW 터미널·화면에서 총 주행거리를 바로 한 번 읽어 본다. 폴링과 같은 명령 잠금을 쓴다. */
+    fun readOdometerNow(): Int? {
+        val elm = session ?: return odometerKm
+        val attempt = try { refreshOdometer(elm, elm.supportedPids) } catch (_: Exception) { null }
+        return attempt?.value?.toInt() ?: odometerKm
+    }
+
+    private fun buildSample(readings: Map<Int, Double>, now: Long, monitor: MonitorStatus.Report?): Sample {
+        synchronized(latest) { latest.putAll(readings) }
+        val snapshot: Map<Int, Double> = synchronized(latest) { LinkedHashMap(latest) }
+        val maf = snapshot[0x10]
+        val rate = FuelMath.fuelRate(maf, snapshot[0x0B], snapshot[0x0C], snapshot[0x0F], displacementCc.toDouble())
+        val speed = snapshot[0x0D]
+        val sample = Sample(
+            timeMs = now,
+            values = snapshot,
+            fuelRateLph = rate?.litersPerHour,
+            fuelSource = rate?.source ?: FuelMath.Source.NONE,
+            kilometersPerLiter = FuelMath.kilometersPerLiter(speed, rate?.litersPerHour),
+            litersPer100Km = FuelMath.litersPer100Km(speed, rate?.litersPerHour),
+            horsepower = FuelMath.horsepower(rate?.litersPerHour),
+            voltage = snapshot[0x42] ?: status.voltage,
+            monitor = monitor
+        )
+        synchronized(history) {
+            for ((pid, value) in readings) pushLocked(pid, value.toFloat())
+            sample.kilometersPerLiter?.let { pushLocked(Key.INSTANT_KM_L, it.toFloat()) }
+            sample.litersPer100Km?.let { pushLocked(Key.LITERS_PER_100, it.toFloat()) }
+            sample.horsepower?.let { pushLocked(Key.POWER_HP, it.toFloat()) }
+            sample.fuelRateLph?.let { pushLocked(Key.FUEL_RATE, it.toFloat()) }
+            sample.voltage?.let { pushLocked(Key.VOLTAGE, it.toFloat()) }
+        }
+        return sample
+    }
+
+    private fun pushLocked(key: Int, value: Float) {
+        val deque = history.getOrPut(key) { ArrayDeque<Float>() }
+        deque.addLast(value)
+        while (deque.size > historyLimit) deque.removeFirst()
+    }
+
+    fun history(key: Int): List<Float> = synchronized(history) {
+        history[key]?.toList() ?: emptyList()
+    }
+
+    private fun dispatchStatus() {
+        val snapshot = status
+        main.post { for (listener in listeners) listener.onStatus(snapshot) }
+    }
+
+    private fun dispatchSample(sample: Sample) {
+        main.post { for (listener in listeners) listener.onSample(sample) }
+    }
+
+    fun resetTrip() {
+        trip.reset()
+    }
+
+    // ------------------------------------------------------------------ CSV recording
+
+    fun startRecording(context: Context): Boolean {
+        synchronized(recordingLock) {
+            if (recorder != null) return false
+            val base = context.getExternalFilesDir(null) ?: context.filesDir
+            val dir = File(base, "recordings")
+            dir.mkdirs()
+            val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.KOREA).format(java.util.Date())
+            val file = File(dir, "openobd-$stamp.csv")
+            recorder = CsvRecorder(file)
+            recordingStartedAt = System.currentTimeMillis()
+            return true
+        }
+    }
+
+    fun isRecording(): Boolean = recorder != null
+
+    fun recordingRows(): Int = recorder?.rows ?: 0
+
+    fun recordingSeconds(): Long =
+        if (recorder == null) 0 else (System.currentTimeMillis() - recordingStartedAt) / 1000
+
+    fun stopRecording(context: Context): RecordingInfo? {
+        val active: CsvRecorder
+        val seconds: Long
+        synchronized(recordingLock) {
+            active = recorder ?: return null
+            seconds = (System.currentTimeMillis() - recordingStartedAt) / 1000
+            recorder = null
+            active.close()
+        }
+        val file = active.file
+        val rows = active.rows
+        val uri = exportToDownloads(context, file)
+        val display = if (uri != null) "Downloads/OpenOBD/${file.name}" else file.absolutePath
+        return RecordingInfo(file, rows, seconds, display, uri)
+    }
+
+    private fun stopRecordingInternal() {
+        synchronized(recordingLock) {
+            recorder?.close()
+            recorder = null
+        }
+    }
+
+    private fun exportToDownloads(context: Context, file: File): Uri? {
+        if (Build.VERSION.SDK_INT < 29) return null
+        return try {
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, file.name)
+                put(MediaStore.MediaColumns.MIME_TYPE, "text/csv")
+                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/OpenOBD")
+            }
+            val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return null
+            context.contentResolver.openOutputStream(uri)?.use { output ->
+                file.inputStream().use { input -> input.copyTo(output) }
+            }
+            uri
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private class CsvRecorder(val file: File) {
+        private val writer: BufferedWriter = BufferedWriter(FileWriter(file, false))
+        var rows: Int = 0
+            private set
+
+        init {
+            val header = ArrayList<String>()
+            header.add("시각(ms)")
+            for (pid in CSV_PIDS) header.add(PidRegistry.name(pid) + "(" + PidRegistry.unit(pid) + ")")
+            header.add("순간연비(km/L)")
+            header.add("연비(L/100km)")
+            header.add("추정출력(HP)")
+            header.add("배터리(V)")
+            header.add("연료소모(L/h)")
+            writer.write(header.joinToString(","))
+            writer.newLine()
+        }
+
+        fun append(sample: Sample) {
+            try {
+                val row = ArrayList<String>(CSV_PIDS.size + 6)
+                row.add(sample.timeMs.toString())
+                for (pid in CSV_PIDS) row.add(sample.values[pid]?.let { "%.2f".format(it) } ?: "")
+                row.add(sample.kilometersPerLiter?.let { "%.2f".format(it) } ?: "")
+                row.add(sample.litersPer100Km?.let { "%.2f".format(it) } ?: "")
+                row.add(sample.horsepower?.let { "%.1f".format(it) } ?: "")
+                row.add(sample.voltage?.let { "%.2f".format(it) } ?: "")
+                row.add(sample.fuelRateLph?.let { "%.2f".format(it) } ?: "")
+                writer.write(row.joinToString(","))
+                writer.newLine()
+                rows++
+                if (rows % 20 == 0) writer.flush()
+            } catch (_: Exception) {
+            }
+        }
+
+        fun close() {
+            try { writer.flush(); writer.close() } catch (_: Exception) {}
+        }
+    }
+
+}
