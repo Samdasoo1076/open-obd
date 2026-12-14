@@ -351,7 +351,7 @@ class WifiTcpTransport(
 }
 
 /**
- * A full simulated ELM327 + 2016 Kia Morning. Everything the app offers (gauges, DTCs, freeze frame,
+ * A full simulated ELM327 + 1.6L compact car. Everything the app offers (gauges, DTCs, freeze frame,
  * emissions readiness, acceleration runs, trip stats) can be exercised with no car and no adapter.
  */
 class DemoTransport(private val seed: Long = 20160601L) : ObdTransport {

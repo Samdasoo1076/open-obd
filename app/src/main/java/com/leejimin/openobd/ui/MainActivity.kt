@@ -202,7 +202,7 @@ class MainActivity : CarActivity() {
                 return
             }
         }
-        Vehicle.config(prefs.displacementCc)
+        Vehicle.config(prefs.displacementCc, prefs.fuelType)
         Vehicle.connect(this, spec)
     }
 
@@ -211,7 +211,7 @@ class MainActivity : CarActivity() {
             Vehicle.disconnect()
         } else {
             ensureNotifications {
-                Vehicle.config(prefs.displacementCc)
+                Vehicle.config(prefs.displacementCc, prefs.fuelType)
                 Vehicle.connect(this, TransportSpec(TransportKind.DEMO))
             }
         }

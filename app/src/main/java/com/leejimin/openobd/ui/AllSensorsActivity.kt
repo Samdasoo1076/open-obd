@@ -41,13 +41,13 @@ class AllSensorsActivity : CarActivity() {
         for (pid in supported) {
             addRow(list, pid)
         }
-        // 표준 A6를 광고하지 않는 차(2016년식 등 구형)는 계기판(7C6) 주행거리를 따로 보여 준다.
+        // 표준 A6를 광고하지 않는 차는 (설정이 켜져 있으면) 계기판(7C6) 주행거리를 따로 보여 준다.
         if (0xA6 !in supported) {
             addRow(list, 0xA6)
         }
         body.addView(list)
         body.addView(spacer(10f))
-        body.addView(label("실시간 데이터 화면보다 느린 주기로 짧은 PID를 순환 조회합니다. 총 주행거리는 표준 A6가 없을 때 계기판(7C6)에서 1분에 한 번 읽습니다.", 11f, Palette.DIM))
+        body.addView(label("실시간 데이터 화면보다 느린 주기로 짧은 PID를 순환 조회합니다. 총 주행거리는 표준 A6가 없을 때 계기판(7C6, 현대·기아 — 설정에서 끌 수 있음)에서 1분에 한 번 읽습니다.", 11f, Palette.DIM))
     }
 
     private fun addRow(list: LinearLayout, pid: Int) {

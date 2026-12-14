@@ -1,7 +1,7 @@
 package com.leejimin.openobd.core
 
 /**
- * A small but realistic 2016 Kia Morning 1.0 (TA, Kappa MPI) simulator.
+ * A small but realistic 1.6-litre gasoline compact car simulator (no particular brand).
  *
  * Produces the same ASCII an ELM327 puts on the wire, including a 46-second city driving loop so the
  * gauges, acceleration tests and trip statistics all move without a car. Used by [DemoTransport] and
@@ -15,7 +15,7 @@ class DemoVehicle(@Suppress("UNUSED_PARAMETER") seed: Long = 20160601L) {
     /** Tests can pin the driving-loop clock instead of waiting in real time. */
     @Volatile var clockSource: (() -> Double)? = null
 
-    private val vin = "KNAB2511BGT123456"
+    private val vin = "1ABCDEF0123456789"
 
     /** 현재 ELM327 헤더(ATSH). 계기판 클러스터는 7C6으로 물어야만 답한다. */
     @Volatile private var header: String = "7DF"
@@ -302,6 +302,6 @@ class DemoVehicle(@Suppress("UNUSED_PARAMETER") seed: Long = 20160601L) {
     private fun hex2(value: Int): String = "%02X".format(value and 0xFF)
 
     companion object {
-        const val DISPLACEMENT_CC = 998.0
+        const val DISPLACEMENT_CC = 1598.0
     }
 }

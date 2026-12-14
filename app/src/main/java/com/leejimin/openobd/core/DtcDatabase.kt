@@ -1,8 +1,8 @@
 package com.leejimin.openobd.core
 
 /**
- * Korean DTC dictionary for the codes a Korean-market car (Kia Morning TA here) most often shows,
- * plus the generic SAE families. Unknown codes still get a family-level explanation.
+ * Korean DTC dictionary covering the codes Korean-market cars most often show, plus the generic SAE
+ * families. Unknown codes still get a family-level explanation.
  */
 object DtcDatabase {
 

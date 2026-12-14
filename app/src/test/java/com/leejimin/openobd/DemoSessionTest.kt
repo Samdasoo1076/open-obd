@@ -93,7 +93,7 @@ class DemoSessionTest {
         val vehicle = DemoVehicle()
         val payload = ObdFrame.firstPayload(vehicle.respond("0902"), 0x09, 0x02)!!
         val vin = payload.drop(1).map { it.toChar() }.joinToString("")
-        assertEquals("KNAB2511BGT123456", vin)
+        assertEquals("1ABCDEF0123456789", vin)
     }
 
     @Test
@@ -137,7 +137,7 @@ class DemoSessionTest {
         assertEquals(listOf("P0133", "P0171"), session.readDtcBlock(3))
         assertEquals(listOf("P0300"), session.readDtcBlock(7))
         assertEquals(listOf("P0420"), session.readDtcBlock(10))
-        assertEquals("KNAB2511BGT123456", session.readVin())
+        assertEquals("1ABCDEF0123456789", session.readVin())
         val monitor = session.readMonitorStatus()!!
         assertTrue(monitor.milOn)
         assertEquals(2, monitor.dtcCount)
@@ -210,9 +210,9 @@ class DemoSessionTest {
                 return ByteArray(0)
             }
             val chunk = when (step) {
-                0 -> "0902\r10 14 49 02 01 4B 4E 41\r"
-                1 -> "21 42 32 35 31 31 42 47\r"
-                2 -> "22 54 31 32 33 34 35 36\r\r>"
+                0 -> "0902\r10 14 49 02 01 31 41 42\r"
+                1 -> "21 43 44 45 46 30 31 32\r"
+                2 -> "22 33 34 35 36 37 38 39\r\r>"
                 else -> ""
             }
             step++
@@ -226,7 +226,7 @@ class DemoSessionTest {
     fun keepsReadingIsoTpFramesThatArriveSlowly() {
         val session = Elm327Session(MultiFrameVinTransport(), com.leejimin.openobd.core.ElmConfig(minGapMs = 0))
         session.connect()
-        assertEquals("KNAB2511BGT123456", session.readVin())
+        assertEquals("1ABCDEF0123456789", session.readVin())
         session.disconnect()
     }
 

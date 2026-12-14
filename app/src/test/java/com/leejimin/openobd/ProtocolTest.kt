@@ -97,18 +97,18 @@ class ProtocolTest {
 
     @Test
     fun readsFramePrefixedLines() {
-        val response = "014\n0: 49 02 01 4B 4E 41 42\n1: 32 35 31 31 42 47 54\n2: 31 32 33 34 35 36"
+        val response = "014\n0: 49 02 01 31 41 42 43\n1: 44 45 46 30 31 32 33\n2: 34 35 36 37 38 39"
         val payload = ObdFrame.firstPayload(response, 0x09, 0x02)
         val vin = payload!!.drop(1).map { it.toChar() }.joinToString("")
-        assertEquals("KNAB2511BGT123456", vin)
+        assertEquals("1ABCDEF0123456789", vin)
     }
 
     @Test
     fun reassemblesIsoTpMultiFrame() {
-        val response = "10 14 49 02 01 4B 4E 41\n21 42 32 35 31 31 42 47\n22 54 31 32 33 34 35 36"
+        val response = "10 14 49 02 01 31 41 42\n21 43 44 45 46 30 31 32\n22 33 34 35 36 37 38 39"
         val payload = ObdFrame.firstPayload(response, 0x09, 0x02)
         val vin = payload!!.drop(1).map { it.toChar() }.joinToString("")
-        assertEquals("KNAB2511BGT123456", vin)
+        assertEquals("1ABCDEF0123456789", vin)
     }
 
     @Test

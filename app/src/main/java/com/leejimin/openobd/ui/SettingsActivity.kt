@@ -12,6 +12,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.Switch
 import android.widget.TextView
+import com.leejimin.openobd.core.FuelMath
 import com.leejimin.openobd.core.Prefs
 import com.leejimin.openobd.core.TransportKind
 import com.leejimin.openobd.core.TransportSpec
@@ -26,6 +27,7 @@ class SettingsActivity : CarActivity() {
 
     private lateinit var prefs: Prefs
     private var kind = TransportKind.CLASSIC
+    private var fuel = FuelMath.FuelType.GASOLINE
     private lateinit var transportRow: LinearLayout
     private lateinit var deviceBox: LinearLayout
     private lateinit var wifiBox: LinearLayout
@@ -35,6 +37,8 @@ class SettingsActivity : CarActivity() {
     private lateinit var displacementField: EditText
     private lateinit var vehicleField: EditText
     private lateinit var atzSwitch: Switch
+    private lateinit var fuelRow: LinearLayout
+    private lateinit var clusterSwitch: Switch
     private lateinit var keepAliveSwitch: Switch
     private lateinit var diagText: TextView
     /** 알림 권한을 묻는 동안 기다리는 연결 요청. */
@@ -43,6 +47,7 @@ class SettingsActivity : CarActivity() {
     override fun onCreateScreen() {
         prefs = Prefs(this)
         kind = runCatching { TransportKind.valueOf(prefs.transport) }.getOrDefault(TransportKind.CLASSIC)
+        fuel = prefs.fuelType
 
         body.addView(label("연결 방식", 12f, Palette.DIM))
         transportRow = LinearLayout(this).apply {
@@ -217,14 +222,46 @@ class SettingsActivity : CarActivity() {
         gapField = editText("30", prefs.gapMs.toString(), numeric = true)
         box.addView(gapField)
         box.addView(spacer(8f))
-        box.addView(label("엔진 배기량 (cc) — Speed-Density 연비 계산용", 11f, Palette.DIM))
-        displacementField = editText("998", prefs.displacementCc.toString(), numeric = true)
+        box.addView(label("엔진 배기량 (cc) — MAP 방식 차량의 연비 계산용", 11f, Palette.DIM))
+        displacementField = editText("예: 1600", prefs.displacementCc.toString(), numeric = true)
         box.addView(displacementField)
+        box.addView(spacer(10f))
+        box.addView(label("연료", 11f, Palette.DIM))
+        fuelRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(6f), 0, dp(2f))
+        }
+        box.addView(fuelRow)
+        box.addView(label("연료에 따라 공연비·밀도·연료소비율이 달라 연비와 출력 추정값이 바뀝니다.", 10f, Palette.DIM))
+        box.addView(spacer(10f))
+        clusterSwitch = Switch(this).apply {
+            text = "현대·기아 계기판 총주행거리 조회 (7C6)"
+            textSize = 13f
+            setTextColor(Palette.TEXT)
+            isChecked = prefs.clusterOdometer
+        }
+        box.addView(clusterSwitch)
+        box.addView(label("표준 01 A6 총 주행거리가 없는 차에서만 22 B0 02로 한 번 더 물어봅니다. 다른 브랜드는 응답이 없으면 스스로 멈추며, 끄면 전혀 보내지 않습니다.", 10f, Palette.DIM))
         box.addView(spacer(8f))
         box.addView(label("차량 이름", 11f, Palette.DIM))
         vehicleField = editText("내 차량", prefs.vehicleName)
         box.addView(vehicleField)
+        renderFuel()
         return box
+    }
+
+    private fun renderFuel() {
+        if (!::fuelRow.isInitialized) return
+        fuelRow.removeAllViews()
+        for (option in FuelMath.FuelType.entries) {
+            val view = chip(option.label, Palette.ACCENT, active = fuel == option) {
+                fuel = option
+                renderFuel()
+            }
+            val lp = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)
+            lp.marginEnd = dp(6f)
+            fuelRow.addView(view, lp)
+        }
     }
 
     private fun buildDiagnostics(): LinearLayout {
@@ -246,11 +283,13 @@ class SettingsActivity : CarActivity() {
         prefs.wifiHost = hostField.text.toString().trim().ifBlank { "192.168.0.10" }
         prefs.wifiPort = portField.text.toString().toIntOrNull() ?: 35000
         prefs.gapMs = gapField.text.toString().toIntOrNull() ?: 30
-        prefs.displacementCc = displacementField.text.toString().toIntOrNull() ?: 998
+        prefs.displacementCc = displacementField.text.toString().toIntOrNull() ?: 1600
+        prefs.fuelType = fuel
+        if (::clusterSwitch.isInitialized) prefs.clusterOdometer = clusterSwitch.isChecked
         prefs.vehicleName = vehicleField.text.toString().trim().ifBlank { "내 차량" }
         prefs.skipAtz = atzSwitch.isChecked
         if (::keepAliveSwitch.isInitialized) prefs.keepAlive = keepAliveSwitch.isChecked
-        Vehicle.config(prefs.displacementCc)
+        Vehicle.config(prefs.displacementCc, prefs.fuelType)
     }
 
     private fun connect() {

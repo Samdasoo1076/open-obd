@@ -22,6 +22,9 @@ private const val ODOMETER_REFRESH_MS = 60_000L
 /** 계기판이 계속 답하지 않을 때의 최대 간격(5분). */
 private const val ODOMETER_MAX_INTERVAL_MS = 300_000L
 
+/** 계기판(7C6) 응답이 이만큼 연속으로 없으면 이번 연결에서는 조회를 멈춘다. */
+private const val CLUSTER_GIVE_UP_ATTEMPTS = 2
+
 /** 화면이 보일 때 매 사이클 읽는 빠른 센서: RPM과 속도. */
 private val FAST_PIDS = listOf(0x0C, 0x0D)
 
@@ -122,7 +125,16 @@ object Vehicle {
     @Volatile private var running = false
     @Volatile private var generation = 0
     private var worker: Thread? = null
-    private var displacementCc = 998
+    private var displacementCc = 1600
+    private var fuelType = FuelMath.FuelType.GASOLINE
+
+    /**
+     * 현대·기아 계기판(`7C6`) 총 주행거리 조회를 이번 연결에서 시도할지.
+     * 표준 `01 A6`가 없는 차에만 쓰고, 응답이 계속 없으면 스스로 멈춘다(다른 브랜드 ECU를
+     * 쓸데없이 건드리지 않기 위해서다).
+     */
+    private var allowClusterOdometer = true
+    private var clusterMisses = 0
     private var pollIntervalMs = 220L
     private var lastSampleAt = 0L
 
@@ -152,13 +164,17 @@ object Vehicle {
 
     fun isReady(): Boolean = status.phase == Phase.READY
 
-    fun config(displacement: Int) {
+    fun config(displacement: Int, fuel: FuelMath.FuelType = FuelMath.FuelType.GASOLINE) {
         displacementCc = displacement.coerceIn(300, 8000)
+        fuelType = fuel
     }
 
     fun connect(context: Context, spec: TransportSpec) {
         val appContext = context.applicationContext
         this.appContext = appContext
+        val startPrefs = Prefs(appContext)
+        allowClusterOdometer = startPrefs.clusterOdometer
+        clusterMisses = 0
         stopInternal("연결을 다시 시작합니다")
         val myGeneration = ++generation
         status = Status(Phase.CONNECTING, "어댑터에 연결하는 중…", demo = spec.kind == TransportKind.DEMO,
@@ -356,8 +372,10 @@ object Vehicle {
     private data class OdometerAttempt(val value: Double?, val fresh: Boolean)
 
     /**
-     * 총 주행거리 갱신. 표준 `01 A6`가 응답하면 그대로 쓰고, 없으면 현대/기아 계기판(`7C6`)에
-     * `22 B0 02`를 묻는다. 둘 다 안 되면 마지막으로 확인한 값을 그대로 둔다.
+     * 총 주행거리 갱신. 모든 차에 있는 표준 `01 A6`를 먼저 묻고, 그게 없거나 응답하지 않는 차에서만
+     * 현대·기아 계기판(`7C6` · `22 B0 02`)을 시도한다. 계기판 조회는 설정에서 끌 수 있고,
+     * 응답이 두 번 연속 없으면 이번 연결에서는 스스로 멈춘다 — 다른 브랜드 차의 ECU에 계속
+     * 엉뚱한 헤더로 묻지 않기 위해서다. 둘 다 안 되면 마지막으로 확인한 값을 그대로 둔다.
      * 실패해도 예외를 던지지 않으므로 센서 폴링은 계속 돈다.
      */
     private fun refreshOdometer(elm: Elm327Session, supported: Set<Int>): OdometerAttempt {
@@ -365,13 +383,25 @@ object Vehicle {
             val standard = try { elm.readPid(0xA6) } catch (_: Exception) { null }
             if (standard != null && standard >= 0.0) {
                 publishOdometer(standard.toInt(), "표준 A6")
+                clusterMisses = 0
                 return OdometerAttempt(standard, fresh = true)
             }
         }
+        if (!allowClusterOdometer) return OdometerAttempt(odometerKm?.toDouble(), fresh = false)
         val cluster = try { ClusterOdometer.read(elm) } catch (_: Exception) { null }
         if (cluster != null) {
+            clusterMisses = 0
             publishOdometer(cluster.km, "계기판 7C6")
             return OdometerAttempt(cluster.km.toDouble(), fresh = true)
+        }
+        clusterMisses++
+        if (clusterMisses >= CLUSTER_GIVE_UP_ATTEMPTS) {
+            allowClusterOdometer = false
+            elm.log.add(
+                RingLog.Kind.INFO,
+                "계기판 총주행거리(7C6) 응답이 없어 이번 연결에서는 조회를 멈춥니다 " +
+                    "(다른 브랜드 차량은 정상이며, 설정에서 끌 수 있습니다)"
+            )
         }
         return OdometerAttempt(odometerKm?.toDouble(), fresh = false)
     }
@@ -389,10 +419,16 @@ object Vehicle {
         }
     }
 
-    /** RAW 터미널·화면에서 총 주행거리를 바로 한 번 읽어 본다. 폴링과 같은 명령 잠금을 쓴다. */
+    /**
+     * RAW 터미널에서 총 주행거리를 바로 한 번 읽어 본다. 폴링과 같은 명령 잠금을 쓴다.
+     * 사용자가 직접 누른 동작이므로, 설정에서 계기판 조회를 꺼 두었어도 그때 한 번은 시도한다.
+     */
     fun readOdometerNow(): Int? {
         val elm = session ?: return odometerKm
+        val keep = allowClusterOdometer
+        allowClusterOdometer = true
         val attempt = try { refreshOdometer(elm, elm.supportedPids) } catch (_: Exception) { null }
+        allowClusterOdometer = keep
         return attempt?.value?.toInt() ?: odometerKm
     }
 
@@ -400,7 +436,9 @@ object Vehicle {
         synchronized(latest) { latest.putAll(readings) }
         val snapshot: Map<Int, Double> = synchronized(latest) { LinkedHashMap(latest) }
         val maf = snapshot[0x10]
-        val rate = FuelMath.fuelRate(maf, snapshot[0x0B], snapshot[0x0C], snapshot[0x0F], displacementCc.toDouble())
+        val rate = FuelMath.fuelRate(
+            maf, snapshot[0x0B], snapshot[0x0C], snapshot[0x0F], displacementCc.toDouble(), fuelType
+        )
         val speed = snapshot[0x0D]
         val sample = Sample(
             timeMs = now,
@@ -409,7 +447,7 @@ object Vehicle {
             fuelSource = rate?.source ?: FuelMath.Source.NONE,
             kilometersPerLiter = FuelMath.kilometersPerLiter(speed, rate?.litersPerHour),
             litersPer100Km = FuelMath.litersPer100Km(speed, rate?.litersPerHour),
-            horsepower = FuelMath.horsepower(rate?.litersPerHour),
+            horsepower = FuelMath.horsepower(rate?.litersPerHour, fuelType),
             voltage = snapshot[0x42] ?: status.voltage,
             monitor = monitor
         )

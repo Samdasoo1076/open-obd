@@ -19,29 +19,29 @@ class AnalyticsTest {
     }
 
     @Test
-    fun speedDensityAirMassIsPlausibleForOneLitreEngine() {
-        val air = FuelMath.airMassGramsPerSecond(100.0, 3000.0, 20.0, 998.0, 0.85)!!
-        assertTrue("air=$air", air in 22.0..29.0)
+    fun speedDensityAirMassIsPlausibleForSixteenHundredCc() {
+        val air = FuelMath.airMassGramsPerSecond(100.0, 3000.0, 20.0, 1600.0, 0.85)!!
+        assertTrue("air=$air", air in 35.0..47.0)
     }
 
     @Test
     fun speedDensityFuelFlowIsPlausible() {
-        val lph = FuelMath.litersPerHourFromSpeedDensity(45.0, 2500.0, 30.0, 998.0)!!
-        assertTrue("lph=$lph", lph in 1.5..6.0)
+        val lph = FuelMath.litersPerHourFromSpeedDensity(45.0, 2500.0, 30.0, 1600.0)!!
+        assertTrue("lph=$lph", lph in 1.5..6.5)
     }
 
     @Test
     fun speedDensityRejectsImpossibleInput() {
-        assertNull(FuelMath.airMassGramsPerSecond(0.0, 3000.0, 20.0, 998.0))
-        assertNull(FuelMath.airMassGramsPerSecond(45.0, 0.0, 20.0, 998.0))
-        assertNull(FuelMath.airMassGramsPerSecond(45.0, 3000.0, 400.0, 998.0))
+        assertNull(FuelMath.airMassGramsPerSecond(0.0, 3000.0, 20.0, 1600.0))
+        assertNull(FuelMath.airMassGramsPerSecond(45.0, 0.0, 20.0, 1600.0))
+        assertNull(FuelMath.airMassGramsPerSecond(45.0, 3000.0, 400.0, 1600.0))
     }
 
     @Test
     fun prefersMafOverSpeedDensity() {
-        val rate = FuelMath.fuelRate(14.7, 45.0, 2500.0, 30.0, 998.0)!!
+        val rate = FuelMath.fuelRate(14.7, 45.0, 2500.0, 30.0, 1600.0)!!
         assertEquals(FuelMath.Source.MAF, rate.source)
-        val fallback = FuelMath.fuelRate(null, 45.0, 2500.0, 30.0, 998.0)!!
+        val fallback = FuelMath.fuelRate(null, 45.0, 2500.0, 30.0, 1600.0)!!
         assertEquals(FuelMath.Source.SPEED_DENSITY, fallback.source)
     }
 
@@ -62,6 +62,31 @@ class AnalyticsTest {
     fun estimatesHorsepowerFromFuelFlow() {
         assertEquals(16.41, FuelMath.horsepower(5.0)!!, 0.05)
         assertNull(FuelMath.horsepower(0.01))
+    }
+
+    @Test
+    fun fuelTypeChangesVolumeAndPowerEstimates() {
+        // 같은 공기량(14.7 g/s)이라도 연료가 다르면 부피가 달라진다.
+        val gasoline = FuelMath.litersPerHourFromMaf(14.7, FuelMath.FuelType.GASOLINE)!!
+        val diesel = FuelMath.litersPerHourFromMaf(14.7, FuelMath.FuelType.DIESEL)!!
+        val lpg = FuelMath.litersPerHourFromMaf(14.7, FuelMath.FuelType.LPG)!!
+        assertEquals(4.83, gasoline, 0.01)
+        assertTrue("diesel=$diesel", diesel < gasoline)      // 디젤은 공연비가 낮고 밀도가 높다
+        assertTrue("lpg=$lpg", lpg > gasoline)               // LPG는 밀도가 낮아 부피가 크다
+        // 디젤은 열효율(BSFC)이 좋아 같은 부피에서 출력 추정이 더 크다.
+        assertTrue(FuelMath.horsepower(5.0, FuelMath.FuelType.DIESEL)!! > FuelMath.horsepower(5.0)!!)
+        assertEquals(FuelMath.Source.SPEED_DENSITY,
+            FuelMath.fuelRate(null, 45.0, 2500.0, 30.0, 1600.0, FuelMath.FuelType.LPG)!!.source)
+    }
+
+    @Test
+    fun fuelTypeParsesStoredNameAndFallsBackToGasoline() {
+        assertEquals(FuelMath.FuelType.DIESEL, FuelMath.FuelType.parse("diesel"))
+        assertEquals(FuelMath.FuelType.LPG, FuelMath.FuelType.parse(" LPG "))
+        assertEquals(FuelMath.FuelType.HYBRID, FuelMath.FuelType.parse("HYBRID"))
+        assertEquals(FuelMath.FuelType.GASOLINE, FuelMath.FuelType.parse(null))
+        assertEquals(FuelMath.FuelType.GASOLINE, FuelMath.FuelType.parse(""))
+        assertEquals(FuelMath.FuelType.GASOLINE, FuelMath.FuelType.parse("hydrogen"))
     }
 
     @Test

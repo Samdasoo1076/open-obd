@@ -35,9 +35,23 @@ class Prefs(context: Context) {
         get() = sp.getInt("gap_ms", 30)
         set(value) { sp.edit().putInt("gap_ms", value.coerceIn(0, 500)).apply() }
 
+    /** Engine displacement for MAP (Speed-Density) cars. Any car: the user types their own. */
     var displacementCc: Int
-        get() = sp.getInt("displacement_cc", 998)
+        get() = sp.getInt("displacement_cc", 1600)
         set(value) { sp.edit().putInt("displacement_cc", value.coerceIn(300, 8000)).apply() }
+
+    /** 가솔린 · 디젤 · LPG · 하이브리드 — 연비·출력 추정에 쓰는 연료 특성. */
+    var fuelType: FuelMath.FuelType
+        get() = FuelMath.FuelType.parse(sp.getString("fuel_type", FuelMath.FuelType.GASOLINE.name))
+        set(value) { sp.edit().putString("fuel_type", value.name).apply() }
+
+    /**
+     * 표준 `01 A6`가 없는 차에서 현대·기아 계기판(`7C6` · `22 B0 02`)에 총 주행거리를 묻을지.
+     * 다른 브랜드에서는 `NO DATA`만 오므로 설정에서 끌 수 있다(응답이 계속 없으면 앱이 스스로 멈춘다).
+     */
+    var clusterOdometer: Boolean
+        get() = sp.getBoolean("cluster_odometer", true)
+        set(value) { sp.edit().putBoolean("cluster_odometer", value).apply() }
 
     var vehicleName: String
         get() = sp.getString("vehicle_name", "내 차량") ?: "내 차량"
